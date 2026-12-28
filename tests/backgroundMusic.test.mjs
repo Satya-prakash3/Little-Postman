@@ -1,10 +1,11 @@
+import { setTimeout } from "node:timers";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BackgroundMusic } from "../src/backgroundMusic.ts";
-import { applyAudioVolume } from "../src/audioVolume.ts";
+import { BackgroundMusic } from "../src/audio/backgroundMusic.ts";
+import { applyAudioVolume } from "../src/audio/audioVolume.ts";
 
 class MockAudioParam {
-  value = 0;
+  value = 1;
   events = [];
 
   cancelScheduledValues(time) {
@@ -17,7 +18,6 @@ class MockAudioParam {
   }
 
   linearRampToValueAtTime(value, time) {
-    this.value = value;
     this.events.push(["ramp", value, time]);
   }
 }
@@ -29,11 +29,19 @@ class MockSource {
   starts = [];
   stops = [];
 
-  connect() {}
+  connect(gain) {
+    this.connectedGain = gain.gain.value;
+  }
   disconnect() {}
-  start(...args) { this.starts.push(args); }
-  stop(time) { this.stops.push(time); }
-  finish() { this.onended?.(); }
+  start(...args) {
+    this.starts.push(args);
+  }
+  stop(time) {
+    this.stops.push(time);
+  }
+  finish() {
+    this.onended?.();
+  }
 }
 
 class MockAudioContext {
@@ -92,7 +100,11 @@ test("music starts once, loops, fades around pause/resume, and retains its offse
   assert.equal(context.resumeCount, 1);
   assert.equal(context.sources[0].loop, true);
   assert.deepEqual(context.sources[0].starts, [[0, 0]]);
-  assert.ok(context.gains[0].gain.events.some(([type, value]) => type === "ramp" && value === 0.08));
+  assert.equal(context.sources[0].connectedGain, 0);
+  assert.deepEqual(context.gains[0].gain.events, [
+    ["set", 0, 0],
+    ["ramp", 0.08, 1.25]
+  ]);
 
   context.currentTime = 2;
   music.pause();
@@ -104,6 +116,11 @@ test("music starts once, loops, fades around pause/resume, and retains its offse
   await nextTask();
   assert.equal(context.sources.length, 2);
   assert.deepEqual(context.sources[1].starts, [[2, 2]]);
+  assert.equal(context.sources[1].connectedGain, 0);
+  assert.deepEqual(context.gains[1].gain.events, [
+    ["set", 0, 2],
+    ["ramp", 0.08, 3.25]
+  ]);
   music.stop();
   context.sources[1].finish();
   await nextTask();
@@ -148,7 +165,9 @@ test("music volume updates immediately and mute preserves the selected volume", 
   music.play();
   await nextTask();
   music.setVolume(0.8);
-  assert.ok(context.gains[0].gain.events.some(([type, value]) => type === "ramp" && Math.abs(value - 0.128) < 1e-12));
+  assert.ok(
+    context.gains[0].gain.events.some(([type, value]) => type === "ramp" && Math.abs(value - 0.128) < 1e-12)
+  );
 
   music.setMuted(true);
   music.setVolume(0.35);
@@ -157,7 +176,9 @@ test("music volume updates immediately and mute preserves the selected volume", 
   music.setMuted(false);
   await nextTask();
   assert.equal(context.sources.length, 2);
-  assert.ok(context.gains[1].gain.events.some(([type, value]) => type === "ramp" && Math.abs(value - 0.056) < 1e-12));
+  assert.ok(
+    context.gains[1].gain.events.some(([type, value]) => type === "ramp" && Math.abs(value - 0.056) < 1e-12)
+  );
 });
 
 test("the shared gain control supports independent live SFX volume and mute", () => {

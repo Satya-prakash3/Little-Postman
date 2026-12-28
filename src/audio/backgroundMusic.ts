@@ -1,12 +1,14 @@
 import { applyAudioVolume } from "./audioVolume.ts";
 
-export const LITTLE_POSTMAN_MUSIC_URL = "/assets/audio/little-postman-theme.ogg";
+export const LITTLE_POSTMAN_MUSIC_URL = "./assets/audio/little-postman-theme.ogg";
 
 type AudioContextProvider = () => AudioContext;
 type MusicFetcher = (url: string) => Promise<Response>;
 type WarningHandler = (message: string, error: unknown) => void;
 
-const FADE_SECONDS = 0.35;
+const MUSIC_PEAK_GAIN = 0.16;
+const FADE_IN_SECONDS = 1.25;
+const FADE_OUT_SECONDS = 0.35;
 
 export class BackgroundMusic {
   private buffer: AudioBuffer | undefined;
@@ -65,7 +67,7 @@ export class BackgroundMusic {
   setVolume(volume: number): void {
     this.volume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0.5;
     if (this.gain && !this.stopping) {
-      applyAudioVolume(this.gain, this.getContext(), this.volume, 0.16);
+      applyAudioVolume(this.gain, this.getContext(), this.volume, MUSIC_PEAK_GAIN);
     }
   }
 
@@ -96,55 +98,55 @@ export class BackgroundMusic {
     }
 
     const generation = this.generation;
-    void this.loadBuffer(context).then(async (buffer) => {
-      if (
-        !buffer ||
-        generation !== this.generation ||
-        !this.requested ||
-        this.paused ||
-        this.muted ||
-        this.source
-      ) return;
-
-      if (context.state === "suspended") {
-        try {
-          await context.resume();
-        } catch {
+    void this.loadBuffer(context)
+      .then(async (buffer) => {
+        if (
+          !buffer ||
+          generation !== this.generation ||
+          !this.requested ||
+          this.paused ||
+          this.muted ||
+          this.source
+        )
           return;
-        }
-      }
-      if (
-        generation !== this.generation ||
-        !this.requested ||
-        this.paused ||
-        this.muted ||
-        this.source
-      ) return;
 
-      const source = context.createBufferSource();
-      const gain = context.createGain();
-      const now = context.currentTime;
-      try {
-        source.buffer = buffer;
-        source.loop = true;
-        source.connect(gain);
-        gain.connect(context.destination);
-        gain.gain.setValueAtTime(0, now);
-        applyAudioVolume(gain, context, this.volume, 0.16, FADE_SECONDS);
-        source.onended = () => this.handleEnded(source, gain);
-        source.start(now, this.playOffset);
-        this.source = source;
-        this.gain = gain;
-        this.stopping = false;
-        this.startedAt = now;
-      } catch (error) {
-        source.disconnect();
-        gain.disconnect();
-        throw error;
-      }
-    }).catch((error: unknown) => {
-      this.warnOnce("Little Postman background music could not start.", error);
-    });
+        if (context.state === "suspended") {
+          try {
+            await context.resume();
+          } catch {
+            return;
+          }
+        }
+        if (generation !== this.generation || !this.requested || this.paused || this.muted || this.source)
+          return;
+
+        const source = context.createBufferSource();
+        const gain = context.createGain();
+        const now = context.currentTime;
+        try {
+          source.buffer = buffer;
+          source.loop = true;
+          // GainNode defaults to unity. Set its initial value before connecting it.
+          gain.gain.value = 0;
+          gain.gain.setValueAtTime(0, now);
+          gain.gain.linearRampToValueAtTime(MUSIC_PEAK_GAIN * this.volume, now + FADE_IN_SECONDS);
+          source.connect(gain);
+          gain.connect(context.destination);
+          source.onended = () => this.handleEnded(source, gain);
+          source.start(now, this.playOffset);
+          this.source = source;
+          this.gain = gain;
+          this.stopping = false;
+          this.startedAt = now;
+        } catch (error) {
+          source.disconnect();
+          gain.disconnect();
+          throw error;
+        }
+      })
+      .catch((error: unknown) => {
+        this.warnOnce("Little Postman background music could not start.", error);
+      });
   }
 
   private loadBuffer(context: AudioContext): Promise<AudioBuffer | undefined> {
@@ -163,7 +165,10 @@ export class BackgroundMusic {
         this.buffer = decoded;
         return decoded;
       } catch (error) {
-        this.warnOnce(`Background music is unavailable. Add ${this.assetUrl} as a licensed Ogg Vorbis track.`, error);
+        this.warnOnce(
+          `Background music is unavailable. Add ${this.assetUrl} as a licensed Ogg Vorbis track.`,
+          error
+        );
         return undefined;
       }
     })();
@@ -185,7 +190,7 @@ export class BackgroundMusic {
       }
 
       const now = context.currentTime;
-      const stopAt = now + FADE_SECONDS;
+      const stopAt = now + FADE_OUT_SECONDS;
       gain.gain.cancelScheduledValues(now);
       gain.gain.setValueAtTime(gain.gain.value, now);
       gain.gain.linearRampToValueAtTime(0, stopAt);

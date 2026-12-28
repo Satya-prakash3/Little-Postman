@@ -1,4 +1,4 @@
-import { validateLevel } from "./gameCore.ts";
+import { shortestMoves, validateLevel } from "./solver.ts";
 
 export const BOARD_SIZE = 7;
 export const LEVEL_COUNT = 100;
@@ -48,10 +48,26 @@ const INK_PALETTE: InkColor[] = [
 ];
 
 const PLACE_NAMES = [
-  "Old Bookshop", "Willow Lane", "Hilltop Post", "Quiet Garden", "Paper Bridge",
-  "Harbor Steps", "Clocktower", "Orchard Gate", "Blue Door", "Market Square",
-  "Rainy Corner", "Maple Row", "Teacup Cafe", "North Pier", "Hidden Courtyard",
-  "Lantern Street", "Mossy Wall", "Sunday Market", "Little Station", "Foxglove Hill"
+  "Old Bookshop",
+  "Willow Lane",
+  "Hilltop Post",
+  "Quiet Garden",
+  "Paper Bridge",
+  "Harbor Steps",
+  "Clocktower",
+  "Orchard Gate",
+  "Blue Door",
+  "Market Square",
+  "Rainy Corner",
+  "Maple Row",
+  "Teacup Cafe",
+  "North Pier",
+  "Hidden Courtyard",
+  "Lantern Street",
+  "Mossy Wall",
+  "Sunday Market",
+  "Little Station",
+  "Foxglove Hill"
 ];
 
 const SECONDARY_COLORS = ["Purple", "Orange", "Green"];
@@ -108,11 +124,7 @@ function randomRoute(targetMoves: number, random: () => number): Cell[] {
         { col: cell.col, row: cell.row - 1 }
       ].filter(
         ({ col, row }) =>
-          col >= 0 &&
-          col < BOARD_SIZE &&
-          row >= 0 &&
-          row < BOARD_SIZE &&
-          !visited.has(`${col},${row}`)
+          col >= 0 && col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE && !visited.has(`${col},${row}`)
       ),
       random
     );
@@ -151,8 +163,14 @@ function randomRoute(targetMoves: number, random: () => number): Cell[] {
   });
 }
 
-function buildLevel(index: number, seed: number, random: () => number, previousInkSet: string): Level {
-  const routeMoves = 8 + Math.floor((index * 29) / (LEVEL_COUNT - 1));
+function buildLevel(
+  index: number,
+  seed: number,
+  random: () => number,
+  previousInkSet: string,
+  legacy: boolean
+): Level {
+  const routeMoves = 8 + Math.floor((index * (legacy ? 29 : 14)) / (LEVEL_COUNT - 1));
   const targetMoves = routeMoves + 2;
   const route = randomRoute(routeMoves, random);
   const routeSet = new Set(route.map(({ col, row }) => `${col},${row}`));
@@ -164,7 +182,12 @@ function buildLevel(index: number, seed: number, random: () => number, previousI
 
   const inkPalette = shuffled(INK_PALETTE, random);
   let inks = inkPalette.slice(0, 3) as [InkColor, InkColor, InkColor];
-  if (inks.map((ink) => ink.name).sort().join("|") === previousInkSet) {
+  if (
+    inks
+      .map((ink) => ink.name)
+      .sort()
+      .join("|") === previousInkSet
+  ) {
     inks = [inkPalette[3]!, inkPalette[1]!, inkPalette[2]!];
   }
   const inkRouteIndexes = shuffled(
@@ -214,9 +237,25 @@ function buildLevel(index: number, seed: number, random: () => number, previousI
   const mixingChance = 0.2 + difficulty * 0.3; // 0.2 to 0.5
   let requiresMixing = false;
   let mixedInk = "";
-  if (random() < mixingChance) {
+  if (index >= 10 && random() < mixingChance) {
     requiresMixing = true;
+    // The first pair makes the blend. Keep the known solution playable.
+    inkRouteIndexes
+      .sort((a, b) => a - b)
+      .forEach((i, n) => {
+        const { row, col } = route[i];
+        map[row][col] = String(n + 1);
+      });
     mixedInk = SECONDARY_COLORS[Math.floor(random() * SECONDARY_COLORS.length)];
+    const red = { name: "Red", color: 0xc4474e };
+    const blue = { name: "Blue", color: 0x286db0 };
+    const yellow = { name: "Yellow", color: 0xe2a813 };
+    inks =
+      mixedInk === "Purple"
+        ? [red, blue, yellow]
+        : mixedInk === "Green"
+          ? [blue, yellow, red]
+          : [red, yellow, blue];
   }
 
   // Count junctions for reference
@@ -257,43 +296,12 @@ function buildLevel(index: number, seed: number, random: () => number, previousI
   }
 
   // Place at most 1 slippery tile to avoid validation issues
-  const desiredSlippery = 1; // Fixed at 1 instead of difficulty-based
+  const desiredSlippery = index >= 5 ? 1 : 0; // Fixed at 1 instead of difficulty-based
   const shuffledCandidates = shuffled(slipperyCandidates, random);
   const slipperyCount = Math.min(desiredSlippery, shuffledCandidates.length);
   for (let i = 0; i < slipperyCount; i++) {
     const cell = shuffledCandidates[i];
     map[cell.row]![cell.col] = "~";
-  }
-
-  // Collectible Stamps: occasionally place stamp tiles on safe side-paths
-  // Stamps are optional and provide score bonuses
-  // Fixed at 1 stamp max to avoid level generation issues
-  const desiredStamps = 1;
-  const stampCandidates: Cell[] = [];
-  for (let row = 0; row < BOARD_SIZE; row += 1) {
-    for (let col = 0; col < BOARD_SIZE; col += 1) {
-      if (routeSet.has(`${col},${row}`)) continue;
-      const tile = map[row]?.[col];
-      // Only place stamps on empty tiles
-      if (tile === ".") {
-        const routeNeighbors = [
-          `${col + 1},${row}`,
-          `${col - 1},${row}`,
-          `${col},${row + 1}`,
-          `${col},${row - 1}`
-        ].filter((key) => routeSet.has(key)).length;
-        // Stamps go on tiles with 1-2 route neighbors (safe side-paths)
-        if (routeNeighbors >= 1 && routeNeighbors <= 2) {
-          stampCandidates.push({ col, row });
-        }
-      }
-    }
-  }
-
-  const stampPositions: Cell[] = [];
-  for (const cell of shuffled(stampCandidates, random).slice(0, desiredStamps)) {
-    map[cell.row]![cell.col] = "S"; // "S" represents a stamp tile (different from start)
-    stampPositions.push(cell);
   }
 
   return {
@@ -311,25 +319,42 @@ function buildLevel(index: number, seed: number, random: () => number, previousI
     inkBonus: Math.max(1, 7 - Math.floor(index / 16)),
     requiresMixing,
     mixedInk,
-    stampCount: stampPositions.length,
-    stampPositions
+    stampCount: 0,
+    stampPositions: []
   };
 }
 
 export function createLevels(seed: number): Level[] {
+  return [...generateLevels(seed)];
+}
+
+export function* generateLevels(seed: number, legacyCount = 0): Generator<Level> {
   const random = randomGenerator(seed);
-  const levels: Level[] = [];
   let previousInkSet = "";
   for (let index = 0; index < LEVEL_COUNT; index += 1) {
+    const legacy = index < legacyCount;
     let level: Level | undefined;
     let validation;
-    for (let attempt = 0; attempt < 12; attempt += 1) {
+    for (let attempt = 0; attempt < (legacy ? 48 : 128); attempt += 1) {
       const levelSeed = Math.floor(random() * 0x100000000);
-      level = buildLevel(index, levelSeed, random, previousInkSet);
+      level = buildLevel(index, levelSeed, random, previousInkSet, legacy);
+      if (!legacy) {
+        const shortest = shortestMoves(level);
+        // Adjacent bands overlap. The planted path must also fit the tightest budget.
+        if (shortest < Math.max(6, level.routeMoves - 4)) {
+          level = undefined;
+          continue;
+        }
+        level.targetMoves = shortest + 4;
+        level.inkBonus = 6 - 2 * Math.floor(index / 25);
+      }
       validation = validateLevel(level, level.guaranteedRoute);
       if (validation.valid && validation.alternativeSolution && validation.choices > 0) {
         level.verifiedRoute = validation.solution ?? [];
         level.alternateRoute = validation.alternativeSolution;
+        if (index >= 2) placeStamp(level);
+        // Keep the original stamp placement and random stream for existing saves.
+        if (legacy) level.targetMoves = shortestMoves(level) + 4;
         break;
       }
       level = undefined;
@@ -337,8 +362,27 @@ export function createLevels(seed: number): Level[] {
     if (!level || !validation?.valid || !validation.alternativeSolution) {
       throw new Error(`Could not generate a level with two verified delivery routes at level ${index + 1}.`);
     }
-    levels.push(level);
-    previousInkSet = level.inks.map((ink) => ink.name).sort().join("|");
+    yield level;
+    previousInkSet = level.inks
+      .map((ink) => ink.name)
+      .sort()
+      .join("|");
   }
-  return levels;
+}
+// Only offer bonuses on verified detours within the Ink-Saver budget.
+function placeStamp(level: Level) {
+  const main = new Set(level.guaranteedRoute.map((c) => c.row * BOARD_SIZE + c.col));
+  for (const route of [level.verifiedRoute, level.alternateRoute]) {
+    if (route.length - 1 > level.targetMoves + level.inkBonus) continue;
+    const cell = route.find(
+      ({ row, col }) => !main.has(row * BOARD_SIZE + col) && level.map[row][col] === "."
+    );
+    if (!cell) continue;
+    const { row, col } = cell;
+    const line = level.map[row];
+    level.map[row] = line.slice(0, col) + "T" + line.slice(col + 1);
+    level.stampPositions = [cell];
+    level.stampCount = 1;
+    return;
+  }
 }

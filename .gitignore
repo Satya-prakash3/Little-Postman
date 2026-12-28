@@ -1,2 +1,7 @@
 node_modules/
 dist/
+
+test-results/
+release/
+
+RELEASE_PLAN.md

@@ -1,4 +1,4 @@
-import type { Cell } from "./levels.ts";
+import type { Cell } from "../core/levels.ts";
 
 export interface PointerPosition {
   x: number;
@@ -46,16 +46,8 @@ export function traceGridSegment(
   const stepY = Math.sign(deltaY);
   const deltaTimeX = stepX === 0 ? Infinity : Math.abs(1 / deltaX);
   const deltaTimeY = stepY === 0 ? Infinity : Math.abs(1 / deltaY);
-  let maxTimeX = stepX > 0
-    ? (col + 1 - startX) / deltaX
-    : stepX < 0
-    ? (col - startX) / deltaX
-    : Infinity;
-  let maxTimeY = stepY > 0
-    ? (row + 1 - startY) / deltaY
-    : stepY < 0
-    ? (row - startY) / deltaY
-    : Infinity;
+  let maxTimeX = stepX > 0 ? (col + 1 - startX) / deltaX : stepX < 0 ? (col - startX) / deltaX : Infinity;
+  let maxTimeY = stepY > 0 ? (row + 1 - startY) / deltaY : stepY < 0 ? (row - startY) / deltaY : Infinity;
 
   const cells: Cell[] = [];
   const maxSteps = grid.columns + grid.rows + 1;
@@ -84,23 +76,18 @@ export function traceGridSegment(
 export class GridDragTracker {
   private pointerId: number | undefined;
   private lastPosition: PointerPosition | undefined;
+  // The courier may slide ahead of the finger. Consume these cells without
+  // submitting them a second time, even across separate pointer events.
+  private slideTrail: Cell[] = [];
   private lastCell: Cell | undefined;
 
   get isActive(): boolean {
     return this.pointerId !== undefined;
   }
 
-  begin(
-    pointerId: number,
-    position: PointerPosition,
-    pressedCell: Cell,
-    courierCell: Cell
-  ): boolean {
-    if (
-      this.isActive ||
-      pressedCell.col !== courierCell.col ||
-      pressedCell.row !== courierCell.row
-    ) return false;
+  begin(pointerId: number, position: PointerPosition, pressedCell: Cell, courierCell: Cell): boolean {
+    if (this.isActive || pressedCell.col !== courierCell.col || pressedCell.row !== courierCell.row)
+      return false;
 
     this.pointerId = pointerId;
     this.lastPosition = { ...position };
@@ -112,20 +99,29 @@ export class GridDragTracker {
     pointerId: number,
     position: PointerPosition,
     grid: DragGrid,
-    enterCell: (cell: Cell) => boolean
+    enterCell: (cell: Cell) => boolean | Cell[]
   ): boolean {
-    if (
-      pointerId !== this.pointerId ||
-      !this.lastPosition ||
-      !this.lastCell
-    ) return false;
+    if (pointerId !== this.pointerId || !this.lastPosition || !this.lastCell) return false;
 
     for (const cell of traceGridSegment(this.lastPosition, position, this.lastCell, grid)) {
-      if (!isInGrid(cell, grid) || !enterCell(cell)) {
+      if (!isInGrid(cell, grid)) {
         this.cancel();
         return false;
       }
-      this.lastCell = cell;
+      const expected = this.slideTrail.shift();
+      if (expected) {
+        if (cell.col !== expected.col || cell.row !== expected.row) {
+          this.cancel();
+          return false;
+        }
+        continue;
+      }
+      const result = enterCell(cell);
+      if (!result) {
+        this.cancel();
+        return false;
+      }
+      if (Array.isArray(result)) this.slideTrail = result;
     }
 
     const targetCell = cellAt(position, grid);
@@ -144,6 +140,7 @@ export class GridDragTracker {
   }
 
   cancel(): void {
+    this.slideTrail = [];
     this.pointerId = undefined;
     this.lastPosition = undefined;
     this.lastCell = undefined;
