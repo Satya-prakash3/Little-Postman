@@ -31,6 +31,7 @@ export class GameScene extends Phaser.Scene {
   private boardGraphics!: Phaser.GameObjects.Graphics;
   private readonly zones: Phaser.GameObjects.Zone[] = [];
   private readonly dragTracker = new GridDragTracker();
+  private logoImage!: Phaser.GameObjects.Image;
   private titleText!: Phaser.GameObjects.Text;
   private levelText!: Phaser.GameObjects.Text;
   private movesText!: Phaser.GameObjects.Text;
@@ -99,6 +100,10 @@ export class GameScene extends Phaser.Scene {
     super("GameScene");
   }
 
+  preload(): void {
+    this.load.image("game-logo", "./logo.svg");
+  }
+
   create(): void {
     this.state = "title";
     this.lastTimerLabel = "";
@@ -128,6 +133,7 @@ export class GameScene extends Phaser.Scene {
     this.courierGraphics = this.add.graphics().setDepth(2);
     this.effects = new BoardEffects(this);
     this.pausePanel = this.add.graphics().setDepth(10);
+    this.logoImage = this.add.image(0, 0, "game-logo").setDepth(1).setVisible(false);
     this.titleText = this.add
       .text(0, 0, "LITTLE POSTMAN", {
         fontFamily: "Georgia, serif",
@@ -407,6 +413,8 @@ export class GameScene extends Phaser.Scene {
     this.titleText
       .setWordWrapWidth(width + 100)
       .setFontSize(tiny ? 22 : Math.min(30, Math.floor(width / 12)));
+    this.logoImage.setVisible(this.state === "title");
+    this.titleText.setVisible(this.state !== "title");
     this.levelText.setFontSize(tiny ? 12 : 14);
     this.movesText.setFontSize(tiny ? 11 : 13);
     this.timerText.setFontSize(tiny ? 12 : 14);
@@ -428,8 +436,10 @@ export class GameScene extends Phaser.Scene {
     const menuTop = Math.max(0, (height - (height >= 500 ? 106 : 0) - menuHeight) / 2);
     const firstButton = menuTop + Math.min(menuHeight * 0.61, menuHeight - 157);
     if (this.state === "title") {
-      this.titleText.setFontSize(Math.min(40, Math.floor(width / 12), menuHeight < 390 ? 23 : 34));
-      this.titleText.setY(menuTop + menuHeight * 0.09);
+      const logoWidth = Math.min(width * 0.78, menuHeight < 390 ? 250 : 330);
+      this.logoImage
+        .setPosition(width / 2, menuTop + menuHeight * 0.1 + (menuHeight < 390 ? 12 : 22))
+        .setDisplaySize(logoWidth, logoWidth * (160 / 520));
     }
     this.menuCopy.setFontSize(Math.min(20, Math.floor(width / 21)));
     this.menuCopy.setVisible(menuHeight >= 320).setPosition(width / 2, firstButton - 77);

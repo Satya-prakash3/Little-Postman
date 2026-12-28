@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 160" role="img" aria-labelledby="title description">
+  <title id="title">Little Postman</title>
+  <desc id="description">A red village post box beside a sealed letter and the words Little Postman.</desc>
+  <defs>
+    <filter id="soft-shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#344239" flood-opacity=".14" />
+    </filter>
+  </defs>
+  <g filter="url(#soft-shadow)">
+    <circle cx="83" cy="80" r="68" fill="#eee3cc" />
+    <path d="M47 67h72v60H47z" fill="#a44830" />
+    <path d="M42 64c0-18 14-32 32-32h18c18 0 32 14 32 32v8H42z" fill="#bb5a3d" />
+    <path d="M54 75h58v8H54z" fill="#713a2e" />
+    <path d="M58 93h50v28H58z" rx="3" fill="#f4efe4" />
+    <path d="m60 96 23 17 23-17" fill="none" stroke="#c47683" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M54 129h58" stroke="#344239" stroke-width="6" stroke-linecap="round" />
+    <path d="M48 56h66" stroke="#f4d17a" stroke-width="5" stroke-linecap="round" />
+  </g>
+  <text x="166" y="76" fill="#344239" font-family="Georgia, 'Times New Roman', serif" font-size="49" font-weight="700" letter-spacing="1">Little</text>
+  <text x="166" y="127" fill="#a44830" font-family="Georgia, 'Times New Roman', serif" font-size="49" font-weight="700" letter-spacing="1">Postman</text>
+  <path d="M168 139h255" stroke="#c9b88f" stroke-width="3" stroke-linecap="round" />
+  <circle cx="436" cy="139" r="4" fill="#579b7a" />
+</svg>
